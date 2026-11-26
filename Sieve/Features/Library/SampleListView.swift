@@ -667,10 +667,8 @@ struct FilterBar: View {
         }
         .frame(width: 130)
 
-        Toggle(isOn: Binding(get: { env.player.looping }, set: { env.player.looping = $0 })) {
-            Label("Loop", systemImage: "repeat")
-        }
-        .toggleStyle(.button)
+        // Same chip as the editor's loop button: solid loop-colour pill when on.
+        LoopChip(isOn: env.player.looping, label: "LOOP", height: 22) { env.player.looping.toggle() }
         .help(env.player.looping ? "Looping the preview — click to stop" : "Loop the previewed sample")
         // Volume: the toolbar slider at the window's top right (ToolbarVolumeSlider).
     }
