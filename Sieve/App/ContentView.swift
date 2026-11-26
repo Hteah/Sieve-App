@@ -68,7 +68,8 @@ struct ContentView: View {
                         if env.editor.isDirty { pendingEditorRow = row; return }
                         followTask = Task {
                             // Debounce for inline browsing; load immediately when the pop-out window is open.
-                            if !env.editor.windowOpen {
+                            // Also immediately when Loop is on: the editor is the one previewing.
+                            if !env.editor.windowOpen, env.editor.loopMode == .off {
                                 try? await Task.sleep(for: .milliseconds(250))
                                 guard !Task.isCancelled, model.primarySelection?.id == row.id else { return }
                             }

@@ -111,8 +111,18 @@ extension AppEnvironment {
 
     func togglePreview(_ row: SampleRow) {
         guard let root = rootURL(for: row.rootId), let url = fileURL(for: row) else { return }
+        if editor.takesOverPreview(of: row) {
+            if editor.player.isPlaying { editor.stopPlayback() } else { editor.previewLooped(row) }
+            return
+        }
         editor.player.stop()
         player.toggle(url: url, sampleId: row.id, rootURL: root)
+    }
+
+    /// Preview for the library list: with the editor open and its Loop on, the editor plays
+    /// the row looped (so browsing keeps the loop setting); otherwise the plain list preview.
+    func previewFollowingEditor(_ row: SampleRow) {
+        if editor.takesOverPreview(of: row) { editor.previewLooped(row) } else { preview(row) }
     }
 
     func preview(_ row: SampleRow) {

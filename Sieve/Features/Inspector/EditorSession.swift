@@ -44,6 +44,30 @@ final class EditorSession {
         case .pingPong: .off
         }
     }
+    /// The file whose looped preview should start as soon as its clip has loaded (set while
+    /// browsing the list with the editor open and Loop on).
+    private var pendingLoopPreviewId: Int64?
+
+    /// True when browsing the list should be auditioned by the editor instead of the list
+    /// player: the editor is showing, its Loop is on, and it is free to follow the selection.
+    /// The list player can't loop seamlessly or ping-pong, and it ignores this loop button.
+    func takesOverPreview(of row: SampleRow) -> Bool {
+        isActive && loopMode != .off && !isDirty && row.status == .present
+    }
+
+    /// Plays `row` looped from the top in the editor's player — now if it is the loaded file,
+    /// otherwise as soon as `open(row:)` finishes loading it.
+    func previewLooped(_ row: SampleRow) {
+        env.player.stop()
+        if source?.sampleId == row.id, clip != nil {
+            pendingLoopPreviewId = nil
+            playFromStart()
+        } else {
+            player.stop()
+            pendingLoopPreviewId = row.id
+        }
+    }
+
     private(set) var isBusy = false
     private(set) var loadError: String?
     private(set) var clipboard: AudioClip?
@@ -171,9 +195,14 @@ final class EditorSession {
         case .loaded(let c):
             clip = c
             rebuildDerived(for: c)          // zoom pyramid + list thumbnail follow, off-main
+            if pendingLoopPreviewId == src.sampleId {
+                pendingLoopPreviewId = nil
+                if loopMode != .off { playFromStart() }
+            }
         case .failure(let message):
             clip = nil; mip = nil; thumbnail = nil
             loadError = message
+            if pendingLoopPreviewId == src.sampleId { pendingLoopPreviewId = nil }
         }
     }
 

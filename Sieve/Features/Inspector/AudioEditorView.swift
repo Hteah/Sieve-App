@@ -192,13 +192,22 @@ struct AudioEditorView: View {
             .infoBubble(session.hasSelection ? "Play the selection" : "Play from the cursor")
             .modifier(SpaceToToggle(enabled: isPopOut))
             let loopActive = session.loopMode != .off
+            // Off: a plain glyph. On: a solid accent pill with the mode spelled out, so the
+            // state reads at a glance while browsing.
             Button { session.cycleLoopMode() } label: {
-                Image(systemName: session.loopMode == .pingPong ? "infinity" : "repeat")
+                HStack(spacing: 4) {
+                    Image(systemName: session.loopMode == .pingPong ? "infinity" : "repeat")
+                        .fontWeight(loopActive ? .bold : .regular)
+                    if loopActive {
+                        Text(session.loopMode == .pingPong ? "PING-PONG" : "LOOP")
+                            .font(.caption2.weight(.bold))
+                    }
+                }
+                .foregroundStyle(loopActive ? Color.white : Color.primary)
             }
-            .tint(loopActive ? .accentColor : nil)
             .background {
                 if loopActive {
-                    RoundedRectangle(cornerRadius: 5).fill(.tint.opacity(0.22))
+                    RoundedRectangle(cornerRadius: 5).fill(palette.accent)
                 }
             }
             .infoBubble(loopHelp)
