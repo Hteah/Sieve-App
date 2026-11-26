@@ -44,6 +44,42 @@ final class EditorSession {
         case .pingPong: .off
         }
     }
+    /// The file whose looped preview should start as soon as its clip has loaded (set while
+    /// browsing the list with the editor open and Loop on).
+    private var pendingLoopPreviewId: Int64?
+    /// Where (0...1) that pending preview should start; nil = from the top.
+    private var pendingLoopFraction: Double?
+
+    /// True when browsing the list should be auditioned by the editor instead of the list
+    /// player: the editor is showing, its Loop is on, and it is free to follow the selection.
+    /// The list player can't loop seamlessly or ping-pong, and it ignores this loop button.
+    func takesOverPreview(of row: SampleRow) -> Bool {
+        isActive && loopMode != .off && !isDirty && row.status == .present
+    }
+
+    /// Plays `row` looped from the top in the editor's player — now if it is the loaded file,
+    /// otherwise as soon as `open(row:)` finishes loading it.
+    /// `fraction` (a click in a list / inspector waveform) starts there instead; the loop is
+    /// still the whole file.
+    func previewLooped(_ row: SampleRow, fromFraction fraction: Double? = nil) {
+        env.player.stop()
+        if source?.sampleId == row.id, clip != nil {
+            pendingLoopPreviewId = nil
+            startLoopedPreview(fromFraction: fraction)
+        } else {
+            player.stop()
+            pendingLoopPreviewId = row.id
+            pendingLoopFraction = fraction
+        }
+    }
+
+    private func startLoopedPreview(fromFraction fraction: Double?) {
+        guard let fraction else { playFromStart(); return }
+        cursor = max(0, min(frameCount, Int(max(0, min(1, fraction)) * Double(frameCount))))
+        cursorInitialized = true
+        startPlayback()
+    }
+
     private(set) var isBusy = false
     private(set) var loadError: String?
     private(set) var clipboard: AudioClip?
@@ -171,9 +207,14 @@ final class EditorSession {
         case .loaded(let c):
             clip = c
             rebuildDerived(for: c)          // zoom pyramid + list thumbnail follow, off-main
+            if pendingLoopPreviewId == src.sampleId {
+                pendingLoopPreviewId = nil
+                if loopMode != .off { startLoopedPreview(fromFraction: pendingLoopFraction) }
+            }
         case .failure(let message):
             clip = nil; mip = nil; thumbnail = nil
             loadError = message
+            if pendingLoopPreviewId == src.sampleId { pendingLoopPreviewId = nil }
         }
     }
 
@@ -348,12 +389,21 @@ final class EditorSession {
     /// `cursor` — not a list preview that happens to be playing the same file.
     var hasAnchoredPlayhead: Bool { cursorInitialized }
 
-    /// What Play / Loop act on: the selection if there is one, otherwise from the cursor to the end.
+    /// What Play / Loop act on: the selection if there is one; otherwise from the cursor to the
+    /// end — or, with Loop on, the whole file (playback still starts at the cursor, see
+    /// `loopStartFrame`), so a drum loop started mid-way keeps its full length and stays in time.
     private var playbackRange: Range<Int> {
         guard let clip, clip.frameCount > 0 else { return 0..<0 }
         if let s = selection, !s.isEmpty { return clip.clampedRange(s) }
+        if loopMode != .off { return 0..<clip.frameCount }
         let start = max(0, min(cursor, clip.frameCount - 1))
         return start..<clip.frameCount
+    }
+
+    /// With Loop on and nothing selected, where in the whole-file loop playback begins.
+    private var loopStartFrame: Int? {
+        guard loopMode != .off, !hasSelection, let clip, clip.frameCount > 0 else { return nil }
+        return max(0, min(cursor, clip.frameCount - 1))
     }
 
     func togglePlay() {
@@ -368,7 +418,7 @@ final class EditorSession {
         cursorInitialized = true
         guard playbackRange.count > 0 else { return }
         env.player.stop()
-        player.play(clip, range: playbackRange, loopMode: loopMode)
+        player.play(clip, range: playbackRange, loopMode: loopMode, startAt: loopStartFrame)
     }
 
     func startPlayback() {
@@ -381,7 +431,7 @@ final class EditorSession {
         }
         guard playbackRange.count > 0 else { return }
         env.player.stop()
-        player.play(clip, range: playbackRange, loopMode: loopMode)
+        player.play(clip, range: playbackRange, loopMode: loopMode, startAt: loopStartFrame)
     }
 
     /// Stops playback, parking the cursor where the playhead was so Play resumes from there.

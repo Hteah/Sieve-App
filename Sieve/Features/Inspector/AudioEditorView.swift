@@ -192,14 +192,10 @@ struct AudioEditorView: View {
             .infoBubble(session.hasSelection ? "Play the selection" : "Play from the cursor")
             .modifier(SpaceToToggle(enabled: isPopOut))
             let loopActive = session.loopMode != .off
-            Button { session.cycleLoopMode() } label: {
-                Image(systemName: session.loopMode == .pingPong ? "infinity" : "repeat")
-            }
-            .tint(loopActive ? .accentColor : nil)
-            .background {
-                if loopActive {
-                    RoundedRectangle(cornerRadius: 5).fill(.tint.opacity(0.22))
-                }
+            LoopChip(isOn: loopActive,
+                     systemImage: session.loopMode == .pingPong ? "infinity" : "repeat",
+                     label: loopActive ? (session.loopMode == .pingPong ? "PING-PONG" : "LOOP") : nil) {
+                session.cycleLoopMode()
             }
             .infoBubble(loopHelp)
 

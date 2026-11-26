@@ -95,9 +95,9 @@ struct SampleListView: View {
                     WaveformCell(env: env, row: row, dragItems: { dragItems(for: row) }) { fraction in
                         model.selection = [row.id]
                         if browsePreview {
-                            env.preview(row)                       // browse mode: always from the top
+                            env.previewFollowingEditor(row)                       // browse mode: always from the top
                         } else {
-                            env.seek(row, toFraction: fraction)
+                            env.seekFollowingEditor(row, toFraction: fraction)
                         }
                         listFocused = true
                     }
@@ -201,7 +201,7 @@ struct SampleListView: View {
             .contextMenu(forSelectionType: Int64.self) { ids in
                 rowMenu(for: model.rows.filter { ids.contains($0.id) })
             } primaryAction: { ids in
-                if let id = ids.first, let row = model.rows.first(where: { $0.id == id }) { env.preview(row) }
+                if let id = ids.first, let row = model.rows.first(where: { $0.id == id }) { env.previewFollowingEditor(row) }
                 listFocused = true
             }
             .focused($listFocused)
@@ -211,12 +211,17 @@ struct SampleListView: View {
                 // nothing playing — or a different row now selected — it starts the
                 // selected row from the top.
                 let row = model.primarySelection
+                if let row, env.editor.takesOverPreview(of: row) {
+                    // Editor open with Loop on: Space starts / stops its looped preview.
+                    if env.editor.player.isPlaying { env.editor.stopPlayback() } else { env.editor.previewLooped(row) }
+                    return .handled
+                }
                 if env.player.isPlaying {
                     env.player.pause()
                 } else if env.player.isPaused, let row, row.id == env.player.currentSampleId {
                     env.player.resume()
                 } else if let row {
-                    env.preview(row)
+                    env.previewFollowingEditor(row)
                 } else {
                     return .ignored
                 }
@@ -224,6 +229,10 @@ struct SampleListView: View {
             }
             .onKeyPress(.escape) {
                 // Esc fully stops (and forgets the playhead), so the next Space starts over.
+                if env.editor.isActive, env.editor.player.isPlaying {
+                    env.editor.stopPlayback()   // a looped preview handed to the editor
+                    return .handled
+                }
                 guard env.player.isPlaying || env.player.isPaused else { return .ignored }
                 env.player.stop()
                 return .handled
@@ -234,7 +243,7 @@ struct SampleListView: View {
                 // Don't restart from the top if this sample is already loaded (e.g. the user
                 // just clicked its waveform to seek).
                 guard env.player.currentSampleId != row.id else { return }
-                env.preview(row)
+                env.previewFollowingEditor(row)
             }
             .overlay {
                 if model.rows.isEmpty { emptyState }
@@ -658,10 +667,8 @@ struct FilterBar: View {
         }
         .frame(width: 130)
 
-        Toggle(isOn: Binding(get: { env.player.looping }, set: { env.player.looping = $0 })) {
-            Label("Loop", systemImage: "repeat")
-        }
-        .toggleStyle(.button)
+        // Same chip as the editor's loop button: solid loop-colour pill when on.
+        LoopChip(isOn: env.player.looping, label: "LOOP", height: 22) { env.player.looping.toggle() }
         .help(env.player.looping ? "Looping the preview — click to stop" : "Loop the previewed sample")
         // Volume: the toolbar slider at the window's top right (ToolbarVolumeSlider).
     }
