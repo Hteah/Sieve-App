@@ -192,8 +192,10 @@ struct AudioEditorView: View {
             .infoBubble(session.hasSelection ? "Play the selection" : "Play from the cursor")
             .modifier(SpaceToToggle(enabled: isPopOut))
             let loopActive = session.loopMode != .off
-            // Off: a plain glyph. On: a solid accent pill with the mode spelled out, so the
-            // state reads at a glance while browsing.
+            // Drawn by hand (plain style) rather than on the system bordered bezel: the bezel
+            // painted over the accent fill when the transport re-rendered and washed the pill
+            // out. Off: a quiet chip like its neighbours. On: a solid accent pill with the mode
+            // spelled out, so the state reads at a glance while browsing.
             Button { session.cycleLoopMode() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: session.loopMode == .pingPong ? "infinity" : "repeat")
@@ -204,12 +206,13 @@ struct AudioEditorView: View {
                     }
                 }
                 .foregroundStyle(loopActive ? Color.white : Color.primary)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(loopActive ? AnyShapeStyle(palette.accent) : AnyShapeStyle(Color.primary.opacity(0.10)),
+                            in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(RoundedRectangle(cornerRadius: 5))
             }
-            .background {
-                if loopActive {
-                    RoundedRectangle(cornerRadius: 5).fill(palette.accent)
-                }
-            }
+            .buttonStyle(.plain)
             .infoBubble(loopHelp)
 
             Text(Fmt.duration(Double(mirroredPlayhead ?? 0) / max(1, session.sampleRate)))
