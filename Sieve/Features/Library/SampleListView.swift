@@ -97,7 +97,7 @@ struct SampleListView: View {
                         if browsePreview {
                             env.previewFollowingEditor(row)                       // browse mode: always from the top
                         } else {
-                            env.seek(row, toFraction: fraction)
+                            env.seekFollowingEditor(row, toFraction: fraction)
                         }
                         listFocused = true
                     }

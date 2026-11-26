@@ -30,8 +30,13 @@ final class PreviewPlayer {
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     var volume: Float = 1 { didSet { node.volume = volume } }
-    /// When on, a preview restarts from the top instead of stopping when it reaches the end.
-    var looping = false
+    /// When on, a preview loops instead of stopping at the end. The next pass is queued behind
+    /// the one playing (see `queueLoopPass`), so the wrap is gapless; restarting at the end
+    /// from a timer left an audible hitch, which threw drum loops out of time. Toggling while
+    /// playing reschedules from the current spot so the queue matches the setting.
+    var looping = false {
+        didSet { if oldValue != looping, isPlaying { seek(to: position) } }
+    }
 
     init() {
         engine.attach(node)
@@ -75,9 +80,18 @@ final class PreviewPlayer {
         guard remaining > 0 else { isPlaying = false; position = duration; return }
         playToken &+= 1
         let token = playToken
-        node.scheduleSegment(f, startingFrame: frame, frameCount: remaining, at: nil,
-                             completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in self?.playbackEnded(token: token) }
+        if looping {
+            // This pass, then a whole-file pass queued behind it; each consumed pass queues one more.
+            node.scheduleSegment(f, startingFrame: frame, frameCount: remaining, at: nil,
+                                 completionCallbackType: .dataConsumed) { [weak self] _ in
+                Task { @MainActor in self?.queueLoopPass(token: token) }
+            }
+            queueLoopPass(token: token)
+        } else {
+            node.scheduleSegment(f, startingFrame: frame, frameCount: remaining, at: nil,
+                                 completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                Task { @MainActor in self?.playbackEnded(token: token) }
+            }
         }
         do {
             if !engine.isRunning { try engine.start() }
@@ -127,6 +141,16 @@ final class PreviewPlayer {
         }
     }
 
+    /// Queues one more whole-file pass behind whatever is scheduled (looping only), keeping the
+    /// node one pass ahead so the loop point never waits on the main thread.
+    private func queueLoopPass(token: Int) {
+        guard token == playToken, looping, let f = file, f.length > 0 else { return }
+        node.scheduleSegment(f, startingFrame: 0, frameCount: AVAudioFrameCount(f.length), at: nil,
+                             completionCallbackType: .dataConsumed) { [weak self] _ in
+            Task { @MainActor in self?.queueLoopPass(token: token) }
+        }
+    }
+
     private func playbackEnded(token: Int) {
         guard token == playToken, isPlaying else { return }
         finishAtEnd()
@@ -162,7 +186,12 @@ final class PreviewPlayer {
 
     private func tick() {
         guard isPlaying, let start = playStartDate else { return }
-        position = min(duration, max(0, playStartPosition + Date().timeIntervalSince(start)))
+        let raw = max(0, playStartPosition + Date().timeIntervalSince(start))
+        if looping, duration > 0 {
+            position = raw.truncatingRemainder(dividingBy: duration)   // the audio wraps on its own
+            return
+        }
+        position = min(duration, raw)
         if position >= duration { finishAtEnd() }
     }
 

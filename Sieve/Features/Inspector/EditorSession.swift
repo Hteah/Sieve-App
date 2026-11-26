@@ -47,6 +47,8 @@ final class EditorSession {
     /// The file whose looped preview should start as soon as its clip has loaded (set while
     /// browsing the list with the editor open and Loop on).
     private var pendingLoopPreviewId: Int64?
+    /// Where (0...1) that pending preview should start; nil = from the top.
+    private var pendingLoopFraction: Double?
 
     /// True when browsing the list should be auditioned by the editor instead of the list
     /// player: the editor is showing, its Loop is on, and it is free to follow the selection.
@@ -57,15 +59,25 @@ final class EditorSession {
 
     /// Plays `row` looped from the top in the editor's player — now if it is the loaded file,
     /// otherwise as soon as `open(row:)` finishes loading it.
-    func previewLooped(_ row: SampleRow) {
+    /// `fraction` (a click in a list / inspector waveform) starts there instead; the loop is
+    /// still the whole file.
+    func previewLooped(_ row: SampleRow, fromFraction fraction: Double? = nil) {
         env.player.stop()
         if source?.sampleId == row.id, clip != nil {
             pendingLoopPreviewId = nil
-            playFromStart()
+            startLoopedPreview(fromFraction: fraction)
         } else {
             player.stop()
             pendingLoopPreviewId = row.id
+            pendingLoopFraction = fraction
         }
+    }
+
+    private func startLoopedPreview(fromFraction fraction: Double?) {
+        guard let fraction else { playFromStart(); return }
+        cursor = max(0, min(frameCount, Int(max(0, min(1, fraction)) * Double(frameCount))))
+        cursorInitialized = true
+        startPlayback()
     }
 
     private(set) var isBusy = false
@@ -197,7 +209,7 @@ final class EditorSession {
             rebuildDerived(for: c)          // zoom pyramid + list thumbnail follow, off-main
             if pendingLoopPreviewId == src.sampleId {
                 pendingLoopPreviewId = nil
-                if loopMode != .off { playFromStart() }
+                if loopMode != .off { startLoopedPreview(fromFraction: pendingLoopFraction) }
             }
         case .failure(let message):
             clip = nil; mip = nil; thumbnail = nil

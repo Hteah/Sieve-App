@@ -271,7 +271,7 @@ struct SampleInspector: View {
     }
 
     private func seek(_ fraction: Double) {
-        env.seek(row, toFraction: fraction)
+        env.seekFollowingEditor(row, toFraction: fraction)
     }
 }
 

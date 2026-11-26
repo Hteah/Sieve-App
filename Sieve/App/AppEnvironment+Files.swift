@@ -131,6 +131,16 @@ extension AppEnvironment {
         player.play(url: url, sampleId: row.id, rootURL: root)
     }
 
+    /// Click-to-seek for the library list and inspector waveforms: with the editor open and
+    /// its Loop on, the editor plays from that spot (looping the whole file) instead.
+    func seekFollowingEditor(_ row: SampleRow, toFraction fraction: Double) {
+        if editor.takesOverPreview(of: row) {
+            editor.previewLooped(row, fromFraction: fraction)
+        } else {
+            seek(row, toFraction: fraction)
+        }
+    }
+
     /// Click-to-seek used by both the inspector and the list-row waveforms: if this sample is
     /// already loaded, move the playhead; otherwise start playing it from `fraction` (0...1).
     func seek(_ row: SampleRow, toFraction fraction: Double) {
