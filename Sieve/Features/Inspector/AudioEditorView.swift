@@ -126,6 +126,13 @@ struct AudioEditorView: View {
         }
     }
 
+    /// Black or white, whichever reads on `fill`.
+    private static func ink(on fill: Color) -> Color {
+        guard let c = NSColor(fill).usingColorSpace(.sRGB) else { return .white }
+        let luminance = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+        return luminance > 0.55 ? .black : .white
+    }
+
     private var loopHelp: String {
         switch session.loopMode {
         case .off:      return session.hasSelection ? "Loop the selection" : "Loop"
@@ -192,10 +199,9 @@ struct AudioEditorView: View {
             .infoBubble(session.hasSelection ? "Play the selection" : "Play from the cursor")
             .modifier(SpaceToToggle(enabled: isPopOut))
             let loopActive = session.loopMode != .off
-            // Drawn by hand (plain style) rather than on the system bordered bezel: the bezel
-            // painted over the accent fill when the transport re-rendered and washed the pill
-            // out. Off: a quiet chip like its neighbours. On: a solid accent pill with the mode
-            // spelled out, so the state reads at a glance while browsing.
+            // Off: a quiet chip like its neighbours. On: a solid pill in the theme's loop colour
+            // (`loopMarker`) with the mode spelled out, lettered dark or light to suit that
+            // colour. Not the accent: a theme's accent can be near-white, which hid white text.
             Button { session.cycleLoopMode() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: session.loopMode == .pingPong ? "infinity" : "repeat")
@@ -205,10 +211,10 @@ struct AudioEditorView: View {
                             .font(.caption2.weight(.bold))
                     }
                 }
-                .foregroundStyle(loopActive ? Color.white : Color.primary)
+                .foregroundStyle(loopActive ? Self.ink(on: palette.unsaved) : Color.primary)
                 .padding(.horizontal, 7)
                 .frame(height: 20)
-                .background(loopActive ? AnyShapeStyle(palette.accent) : AnyShapeStyle(Color.primary.opacity(0.10)),
+                .background(loopActive ? AnyShapeStyle(palette.unsaved) : AnyShapeStyle(Color.primary.opacity(0.10)),
                             in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(RoundedRectangle(cornerRadius: 5))
             }

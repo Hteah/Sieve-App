@@ -24,6 +24,8 @@ final class AudioEditorPlayer {
     private var scheduledFrames = 0   // length of the scheduled buffer (2*forwardFrames-2 when ping-pong)
     private var forwardFrames = 0     // length of the real range; == scheduledFrames unless ping-pong
     private var isLooping = false
+    /// Where in the loop buffer the current play began (non-zero for a mid-loop start).
+    private var loopOffset = 0
     private var isPingPong = false
     private var clipSampleRate: Double = 44_100
     /// Playhead is driven by the node's render clock (`playerTime.sampleTime`) so it stays in
@@ -49,15 +51,24 @@ final class AudioEditorPlayer {
     /// Plays `range` of `clip` (whole clip when nil). `.loop` reschedules the same buffer
     /// seamlessly; `.pingPong` schedules a forward+reversed buffer and loops that, so playback
     /// bounces back and forth. Ranges under 3 frames fall back to a plain loop.
-    func play(_ clip: AudioClip, range: Range<Int>?, loopMode: EditorLoopMode) {
+    ///
+    /// `startAt` (an absolute clip frame inside `range`, looping only) begins playback there
+    /// while still looping the WHOLE range: the remainder of the first pass is queued ahead of
+    /// the looping buffer. Without it, starting mid-file would loop just "cursor → end", which
+    /// is the wrong length for a rhythmic loop.
+    func play(_ clip: AudioClip, range: Range<Int>?, loopMode: EditorLoopMode, startAt: Int? = nil) {
         stop()
         let r = clip.clampedRange(range)
         let loops = loopMode != .off
         let pingPong = loopMode == .pingPong && r.count >= 3
         guard r.count > 0, clip.channelCount > 0,
               let buffer = Self.makeBuffer(clip, range: r, pingPong: pingPong) else { return }
+        // Frames into the loop buffer where this play begins (forward part only).
+        let offset = loops ? max(0, min(r.count - 1, (startAt ?? r.lowerBound) - r.lowerBound)) : 0
+        let lead = offset > 0 ? Self.tail(of: buffer, from: offset) : nil
         rangeStart = r.lowerBound
         forwardFrames = r.count
+        loopOffset = lead == nil ? 0 : offset
         scheduledFrames = Int(buffer.frameLength)
         isLooping = loops
         isPingPong = pingPong
@@ -66,7 +77,10 @@ final class AudioEditorPlayer {
         let token = playToken
         do {
             try prepareEngine(format: buffer.format)
-            let options: AVAudioPlayerNodeBufferOptions = loops ? [.loops, .interrupts] : [.interrupts]
+            // Mid-loop start: the rest of this pass first, then the full loop queued behind it.
+            if let lead { node.scheduleBuffer(lead, at: nil, options: [.interrupts]) }
+            let options: AVAudioPlayerNodeBufferOptions =
+                loops ? (lead == nil ? [.loops, .interrupts] : [.loops]) : [.interrupts]
             node.scheduleBuffer(buffer, at: nil, options: options,
                                 completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 Task { @MainActor in self?.bufferFinished(token: token, looping: loops) }
@@ -74,7 +88,7 @@ final class AudioEditorPlayer {
             if !engine.isRunning { try startEngineRecovering(format: buffer.format) }
             node.play()
             isPlaying = true
-            playheadFrame = r.lowerBound
+            playheadFrame = r.lowerBound + loopOffset
             playStartDate = Date()
             nodeAnchor = nil
             startTimer()
@@ -172,7 +186,7 @@ final class AudioEditorPlayer {
         // Wrap while looping; otherwise clamp so a tick at the boundary can't snap the
         // playhead back to the range start before `bufferFinished` lands. In ping-pong the
         // scheduled buffer is forward+reversed, so fold the second half back onto the range.
-        let raw = isLooping ? elapsed % max(1, scheduledFrames) : min(elapsed, scheduledFrames)
+        let raw = isLooping ? (elapsed + loopOffset) % max(1, scheduledFrames) : min(elapsed, scheduledFrames)
         let played = (isPingPong && raw >= forwardFrames) ? (2 * forwardFrames - 2 - raw) : raw
         playheadFrame = rangeStart + played
         // End on the .dataPlayedBack callback, which tracks real audio. Only fall back to the
@@ -181,6 +195,19 @@ final class AudioEditorPlayer {
         if !isLooping, elapsed >= scheduledFrames + Int(clipSampleRate / 4) {
             bufferFinished(token: playToken, looping: false)
         }
+    }
+
+    /// A copy of `buffer` from `offset` to its end (the remainder of a first pass).
+    private static func tail(of buffer: AVAudioPCMBuffer, from offset: Int) -> AVAudioPCMBuffer? {
+        let count = Int(buffer.frameLength) - offset
+        guard count > 0, offset > 0,
+              let out = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(count)),
+              let src = buffer.floatChannelData, let dst = out.floatChannelData else { return nil }
+        for c in 0..<Int(buffer.format.channelCount) {
+            dst[c].update(from: src[c] + offset, count: count)
+        }
+        out.frameLength = AVAudioFrameCount(count)
+        return out
     }
 
     /// Builds the buffer to schedule. `pingPong` appends the range reversed with both endpoints

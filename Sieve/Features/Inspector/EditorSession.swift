@@ -377,12 +377,21 @@ final class EditorSession {
     /// `cursor` — not a list preview that happens to be playing the same file.
     var hasAnchoredPlayhead: Bool { cursorInitialized }
 
-    /// What Play / Loop act on: the selection if there is one, otherwise from the cursor to the end.
+    /// What Play / Loop act on: the selection if there is one; otherwise from the cursor to the
+    /// end — or, with Loop on, the whole file (playback still starts at the cursor, see
+    /// `loopStartFrame`), so a drum loop started mid-way keeps its full length and stays in time.
     private var playbackRange: Range<Int> {
         guard let clip, clip.frameCount > 0 else { return 0..<0 }
         if let s = selection, !s.isEmpty { return clip.clampedRange(s) }
+        if loopMode != .off { return 0..<clip.frameCount }
         let start = max(0, min(cursor, clip.frameCount - 1))
         return start..<clip.frameCount
+    }
+
+    /// With Loop on and nothing selected, where in the whole-file loop playback begins.
+    private var loopStartFrame: Int? {
+        guard loopMode != .off, !hasSelection, let clip, clip.frameCount > 0 else { return nil }
+        return max(0, min(cursor, clip.frameCount - 1))
     }
 
     func togglePlay() {
@@ -397,7 +406,7 @@ final class EditorSession {
         cursorInitialized = true
         guard playbackRange.count > 0 else { return }
         env.player.stop()
-        player.play(clip, range: playbackRange, loopMode: loopMode)
+        player.play(clip, range: playbackRange, loopMode: loopMode, startAt: loopStartFrame)
     }
 
     func startPlayback() {
@@ -410,7 +419,7 @@ final class EditorSession {
         }
         guard playbackRange.count > 0 else { return }
         env.player.stop()
-        player.play(clip, range: playbackRange, loopMode: loopMode)
+        player.play(clip, range: playbackRange, loopMode: loopMode, startAt: loopStartFrame)
     }
 
     /// Stops playback, parking the cursor where the playhead was so Play resumes from there.
