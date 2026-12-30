@@ -77,6 +77,10 @@ struct AudioEditorView: View {
             saveBits = session.source?.sourceBits ?? saveBits
         }
         .popover(isPresented: $showAmplify) { amplifyPopover }
+        // The Amplify popover's slider previews live on the waveform, like the inline one.
+        .onChange(of: amplifyDb) { _, _ in previewAmplify() }
+        .onChange(of: preventClip) { _, _ in previewAmplify() }
+        .onChange(of: showAmplify) { _, open in if !open { session.setPreviewGain(0) } }
         .confirmationDialog("Replace the original file?", isPresented: $showReplaceConfirm, titleVisibility: .visible) {
             Button("Replace “\(session.source?.url.lastPathComponent ?? "file")”", role: .destructive) {
                 Task { await session.saveReplacingOriginal(bits: saveBits) }
@@ -274,7 +278,7 @@ struct AudioEditorView: View {
             Button("Delete") { session.deleteSelection() }.disabled(!session.hasSelection)
             Button("Silence") { session.silence() }
             Button("Normalize") { session.normalize(toDb: Float(normalizeDb)) }
-            Button("Amplify…") { amplifyDb = 0; showAmplify = true }
+            Button("Amplify…") { session.setPreviewGain(0); amplifyDb = 0; showAmplify = true }
             Button("Reverse") { session.reverse() }
             Button("Fade In") { session.fadeIn() }
             Button("Fade Out") { session.fadeOut() }
@@ -313,6 +317,12 @@ struct AudioEditorView: View {
         }
         .padding(16)
         .frame(width: 300)
+    }
+
+    /// Shows the popover's pending gain on the waveform (what Apply would do, clip guard included).
+    private func previewAmplify() {
+        guard showAmplify else { return }
+        session.setPreviewGain(clippedGain(Float(amplifyDb)))
     }
 
     private func clippedGain(_ db: Float) -> Float {

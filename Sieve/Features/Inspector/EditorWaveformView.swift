@@ -9,7 +9,8 @@ struct EditorWaveformView: View {
     let mip: PeakMip?
     @Binding var selection: Range<Int>?
     var playheadFrame: Int?
-    /// Pending amplify-slider gain (dB); the selected region is drawn scaled by it.
+    /// Pending amplify-slider gain (dB); the selected region (or the whole file when nothing is
+    /// selected) is drawn scaled by it.
     @Binding var previewGainDb: Float
     /// Called with the clicked frame when the user clicks (not drags) the waveform.
     var onClickSeek: ((Int) -> Void)? = nil
@@ -392,7 +393,9 @@ struct EditorWaveformView: View {
 
         // Live amplify-slider preview: scale only the columns overlapping the selection.
         let previewGain: Float = previewGainDb == 0 ? 1 : pow(10, previewGainDb / 20)
-        let previewRange: Range<Int>? = (previewGain != 1) ? selection : nil
+        // No selection = the gain applies to the whole file, so the whole waveform previews it.
+        let previewRange: Range<Int>? = previewGain == 1 ? nil
+            : (selection.flatMap { $0.isEmpty ? nil : $0 } ?? 0..<n)
 
         func xForFrame(_ f: Int) -> CGFloat {
             (CGFloat(f - start) / CGFloat(max(1, span))) * size.width
